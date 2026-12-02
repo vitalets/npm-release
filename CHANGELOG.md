@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Roll back the release commit and tag when npm confirms the version is absent after a publish failure.
+
 ## [2.5.1] - 2026-11-09
 - Simplify the changelog merge setup.
 

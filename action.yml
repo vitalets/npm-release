@@ -74,13 +74,42 @@ runs:
       if: ${{ inputs.dry-run != 'true' }}
       shell: bash
       run: |
+        BRANCH_REF=$(git symbolic-ref --quiet HEAD || printf '%s\n' "$GITHUB_REF")
+        TAG_REF="refs/tags/v$VERSION"
+        if [[ "$BRANCH_REF" != refs/heads/* ]]; then
+          echo "::error::Release requires a branch checkout"
+          exit 1
+        fi
+
+        REMOTE_REFS=$(git ls-remote --refs origin "$BRANCH_REF" "$TAG_REF")
+        PREVIOUS_SHA=$(awk -v ref="$BRANCH_REF" '$2 == ref { print $1 }' <<< "$REMOTE_REFS")
+        if [[ -n $(awk -v ref="$TAG_REF" '$2 == ref { print $1 }' <<< "$REMOTE_REFS") ]]; then
+          echo "::error::Release tag already exists on origin: $TAG_REF"
+          exit 1
+        fi
+        if [[ -n "$PREVIOUS_SHA" ]] && ! git merge-base --is-ancestor "$PREVIOUS_SHA" HEAD; then
+          echo "::error::The checkout is behind or diverged from $BRANCH_REF on origin"
+          exit 1
+        fi
+
         git add package.json package-lock.json
         if [[ "$CHANGELOG_UPDATED" == 'true' ]]; then
           git add CHANGELOG.md
         fi
-        git commit --no-verify -m "v${{ env.VERSION }}"
-        git tag "v${{ env.VERSION }}"
-        git push --no-verify origin HEAD --tags
+        git commit --no-verify -m "v$VERSION"
+        git tag "v$VERSION"
+        RELEASE_SHA=$(git rev-parse HEAD)
+        TAG_SHA=$(git rev-parse "$TAG_REF")
+        git push --atomic --no-verify --no-follow-tags \
+          --force-with-lease="$BRANCH_REF:$PREVIOUS_SHA" --force-with-lease="$TAG_REF:" \
+          origin "$RELEASE_SHA:$BRANCH_REF" "$TAG_REF:$TAG_REF"
+        {
+          echo "branch-ref=$BRANCH_REF"
+          echo "previous-sha=$PREVIOUS_SHA"
+          echo "release-sha=$RELEASE_SHA"
+          echo "tag-ref=$TAG_REF"
+          echo "tag-sha=$TAG_SHA"
+        } >> "$GITHUB_OUTPUT"
       env:
         CHANGELOG_UPDATED: ${{ steps.update-changelog.outcome == 'success' }}
         GH_TOKEN: ${{ inputs.github-token }}
@@ -100,6 +129,28 @@ runs:
         else
           npm publish --provenance --access public --tag "$CHANNEL"
         fi
+
+    - name: Roll back failed npm release
+      id: rollback-release
+      if: ${{ failure() && steps.commit-release.outcome == 'success' && steps.publish-npm.outcome == 'failure' }}
+      shell: bash
+      env:
+        BRANCH_REF: ${{ steps.commit-release.outputs.branch-ref }}
+        PREVIOUS_SHA: ${{ steps.commit-release.outputs.previous-sha }}
+        RELEASE_SHA: ${{ steps.commit-release.outputs.release-sha }}
+        TAG_REF: ${{ steps.commit-release.outputs.tag-ref }}
+        TAG_SHA: ${{ steps.commit-release.outputs.tag-sha }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        PUBLISHED_VERSION=$(node "$GITHUB_ACTION_PATH/src/action/check-published-version.ts" "$VERSION")
+        echo "published-version=$PUBLISHED_VERSION" >> "$GITHUB_OUTPUT"
+        if [[ "$PUBLISHED_VERSION" != absent ]]; then
+          exit 0
+        fi
+
+        git push --atomic --no-verify --no-follow-tags \
+          --force-with-lease="$BRANCH_REF:$RELEASE_SHA" --force-with-lease="$TAG_REF:$TAG_SHA" \
+          origin "$PREVIOUS_SHA:$BRANCH_REF" ":$TAG_REF"
 
     # Skipped for pre-releases: GitHub Releases are only created for stable
     # versions to keep the release list clean.
@@ -121,6 +172,8 @@ runs:
         CHANGELOG_UPDATED: ${{ steps.update-changelog.outcome == 'success' }}
         GITHUB_RELEASE_OUTCOME: ${{ steps.create-github-release.outcome }}
         NPM_RELEASE_OUTCOME: ${{ steps.publish-npm.outcome }}
+        ROLLBACK_OUTCOME: ${{ steps.rollback-release.outcome }}
+        PUBLISHED_VERSION: ${{ steps.rollback-release.outputs.published-version }}
       run: |
         {
           if [[ "$DRY_RUN" == 'true' ]]; then
@@ -136,6 +189,14 @@ runs:
             printf '%s\n' '- ✅ NPM release created'
           elif [[ "$NPM_RELEASE_OUTCOME" == 'skipped' ]]; then
             printf '%s\n' '- ✖️ NPM release skipped'
+          elif [[ "$NPM_RELEASE_OUTCOME" == 'failure' ]]; then
+            printf '%s\n' '- ❌ npm publish failed'
+            case "$ROLLBACK_OUTCOME:$PUBLISHED_VERSION" in
+              success:absent) printf '%s\n' '- Release commit and tag rolled back on origin' ;;
+              success:present) printf '%s\n' '- Release refs kept because the version exists on npm' ;;
+              failure:*) printf '%s\n' '- Rollback failed. Review the rollback step before retrying.' ;;
+              *) printf '%s\n' '- Release refs kept because the registry lookup was inconclusive' ;;
+            esac
           fi
           if [[ "$DRY_RUN" == 'true' && "$CHANGELOG_UPDATED" == 'true' ]]; then
             printf '%s\n' '- ✖️ GitHub release skipped (dry-run)'
@@ -149,7 +210,7 @@ runs:
             fi
           fi
           printf '\n'
-          if [[ "$DRY_RUN" != 'true' ]]; then
+          if [[ "$DRY_RUN" != 'true' && "$NPM_RELEASE_OUTCOME" != 'failure' ]]; then
             printf '**Run this command locally** in the `%s` project to avoid future conflicts:\n\n' "${GITHUB_REPOSITORY##*/}"
             printf '```sh\ngit pull --rebase\n```\n\n'
           fi
