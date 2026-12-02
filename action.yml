@@ -73,43 +73,7 @@ runs:
       id: commit-release
       if: ${{ inputs.dry-run != 'true' }}
       shell: bash
-      run: |
-        BRANCH_REF=$(git symbolic-ref --quiet HEAD || printf '%s\n' "$GITHUB_REF")
-        TAG_REF="refs/tags/v$VERSION"
-        if [[ "$BRANCH_REF" != refs/heads/* ]]; then
-          echo "::error::Release requires a branch checkout"
-          exit 1
-        fi
-
-        REMOTE_REFS=$(git ls-remote --refs origin "$BRANCH_REF" "$TAG_REF")
-        PREVIOUS_SHA=$(awk -v ref="$BRANCH_REF" '$2 == ref { print $1 }' <<< "$REMOTE_REFS")
-        if [[ -n $(awk -v ref="$TAG_REF" '$2 == ref { print $1 }' <<< "$REMOTE_REFS") ]]; then
-          echo "::error::Release tag already exists on origin: $TAG_REF"
-          exit 1
-        fi
-        if [[ -n "$PREVIOUS_SHA" ]] && ! git merge-base --is-ancestor "$PREVIOUS_SHA" HEAD; then
-          echo "::error::The checkout is behind or diverged from $BRANCH_REF on origin"
-          exit 1
-        fi
-
-        git add package.json package-lock.json
-        if [[ "$CHANGELOG_UPDATED" == 'true' ]]; then
-          git add CHANGELOG.md
-        fi
-        git commit --no-verify -m "v$VERSION"
-        git tag "v$VERSION"
-        RELEASE_SHA=$(git rev-parse HEAD)
-        TAG_SHA=$(git rev-parse "$TAG_REF")
-        git push --atomic --no-verify --no-follow-tags \
-          --force-with-lease="$BRANCH_REF:$PREVIOUS_SHA" --force-with-lease="$TAG_REF:" \
-          origin "$RELEASE_SHA:$BRANCH_REF" "$TAG_REF:$TAG_REF"
-        {
-          echo "branch-ref=$BRANCH_REF"
-          echo "previous-sha=$PREVIOUS_SHA"
-          echo "release-sha=$RELEASE_SHA"
-          echo "tag-ref=$TAG_REF"
-          echo "tag-sha=$TAG_SHA"
-        } >> "$GITHUB_OUTPUT"
+      run: node "$GITHUB_ACTION_PATH/src/action/commit-tag-push.ts"
       env:
         CHANGELOG_UPDATED: ${{ steps.update-changelog.outcome == 'success' }}
         GH_TOKEN: ${{ inputs.github-token }}
