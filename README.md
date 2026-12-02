@@ -16,7 +16,20 @@ A GitHub action that performs a full npm package release:
 
 ## Usage
 
-### 1. Publish the first version manually
+### 1. Set the package repository
+
+Add the `repository` field to the `package.json` of the package being published:
+
+```json
+{
+  "repository": { 
+    "type": "git", 
+    "url": "git+https://github.com/OWNER/REPO.git" 
+  }
+}
+```
+
+### 2. Publish the first version manually
 
 Your package must exist on npm before you can configure trusted publishing. If you haven't published it yet, run these commands from your package directory after completing your build and tests:
 
@@ -28,7 +41,7 @@ npm publish --access public
 
 This publishes the version specified in `package.json`. The `--access public` flag also makes scoped packages public.
 
-### 2. Enable OIDC Trusted Publishing
+### 3. Enable OIDC Trusted Publishing
 
 Configure [OIDC Trusted Publishing](https://docs.npmjs.com/generating-provenance-statements#publishing-with-a-trusted-publisher) for your package on npmjs.com:
 
@@ -39,7 +52,7 @@ Configure [OIDC Trusted Publishing](https://docs.npmjs.com/generating-provenance
    - **Repository name**: your repository
    - **Workflow filename**: the workflow file that calls this action (e.g. `release.yml`)
 
-### 3. Add CHANGELOG.md
+### 4. Add CHANGELOG.md
 
 Unless you set `skip-changelog-update: true`, your repository must have a `CHANGELOG.md` following [Keep a Changelog](https://keepachangelog.com) format with an `## [Unreleased]` section:
 
@@ -55,7 +68,7 @@ Unless you set `skip-changelog-update: true`, your repository must have a `CHANG
 ...
 ```
 
-### 4. Set up release workflow
+### 5. Set up release workflow
 
 Copy-paste the following workflow to `.github/workflows/release.yml`:
 
@@ -140,7 +153,7 @@ jobs:
 
 Adjust you project spesific pre-release checks (linting, tests).
 
-### 5. Run the workflow
+### 6. Run the workflow
 
 On GitHub:
 
@@ -152,7 +165,7 @@ On GitHub:
 
 See [Version transitions](transitions.md) for the complete release behavior reference.
 
-### 6. Update local branch
+### 7. Update local branch
 
 After the release, run this command locally to pull the release commit and tag:
 
