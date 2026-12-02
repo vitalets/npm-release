@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-02
+
 - Roll back the release commit and tag when npm confirms the version is absent after a publish failure.
 
 ## [2.5.1] - 2026-11-09
@@ -110,7 +112,8 @@
 - Pre-release support with `--tag next`
 - Dry-run mode
 
-[unreleased]: https://github.com/vitalets/npm-release/compare/v2.5.1...HEAD
+[unreleased]: https://github.com/vitalets/npm-release/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/vitalets/npm-release/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/vitalets/npm-release/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/vitalets/npm-release/compare/v2.4.1...v2.5.0
 [2.4.1]: https://github.com/vitalets/npm-release/compare/v2.4.0...v2.4.1
